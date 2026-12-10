@@ -1678,7 +1678,9 @@ function reduzirFoto(dataUrl,max=400,q=0.8){
     img.onload=()=>{
       const k=Math.min(1,max/Math.max(img.width,img.height));
       const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const ctx=c.getContext('2d');
+      ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,c.width,c.height); // fundo branco (PNG transparente → JPEG)
+      ctx.drawImage(img,0,0,c.width,c.height);
       try{res(c.toDataURL('image/jpeg',q));}catch(e){res(dataUrl);}
     };
     img.onerror=()=>res(dataUrl);
@@ -5189,7 +5191,7 @@ async function gerarFichaFiliacao(id){
     const RED=[139,26,26],WHITE=[255,255,255],BLK=[17,24,39],GRAY=[107,114,128],LGRAY=[230,232,235];
     const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     const W=210,H=297,margin=18,cW=W-margin*2;
-    const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+    const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
     // Cabeçalho
     doc.setFillColor(...RED);doc.rect(0,0,W,30,'F');
     try{if(logoCircular)doc.addImage(logoCircular,'PNG',margin,4,22,22);else doc.addImage(LOGO_B64,'JPEG',margin,4,22,22);}catch(e){}
@@ -6051,7 +6053,7 @@ async function gerarPDFClinico(jid){
   const clubeNome=DB.config?.clube_nome||document.querySelector('.topbar-title')?.textContent||'Clube';
   const epoca=DB.config?.epoca||'2025/2026';
   // Pré-processar logo circular
-  const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+  const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
   // ── Helpers ──
   const section=(title,yPos)=>{
     doc.setFillColor(...LGRAY);doc.rect(margin,yPos,cW,7,'F');
@@ -6075,7 +6077,7 @@ async function gerarPDFClinico(jid){
     try{
       const resp=await fetch(j.foto);const blob=await resp.blob();
       const b64=await new Promise(res=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.readAsDataURL(blob);});
-      doc.addImage(b64,'JPEG',margin,y,FOTO_SIZE,FOTO_SIZE);
+      doc.addImage(await reduzirFoto(b64,300,0.85),'JPEG',margin,y,FOTO_SIZE,FOTO_SIZE);
     }catch(e){}
   }
   const infoX=j.foto?margin+FOTO_SIZE+6:margin;
@@ -6267,7 +6269,7 @@ async function comGerarPDF(){
     const clubeNome=String(DB.config?.clube_nome||document.querySelector('.topbar-title')?.textContent||'Clube');
     const epoca=String(DB.config?.epoca||'2025/2026');
     // Cabeçalho igual à ficha clínica
-    const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+    const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
     doc.setFillColor(...RED);doc.rect(0,0,W,26,'F');
     try{if(logoCircular)doc.addImage(logoCircular,'PNG',margin,3,20,20);else doc.addImage(LOGO_B64,'JPEG',margin,3,20,20);}catch(e){}
     doc.setTextColor(...WHITE);doc.setFontSize(15);doc.setFont('helvetica','bold');
@@ -6771,7 +6773,7 @@ async function gerarPDFSocios(){
     const clubeNome=String(DB.config?.clube_nome||document.querySelector('.topbar-title')?.textContent||'Clube');
     const epoca=String(DB.config?.epoca||'2025/2026');
     // Logo circular igual à ficha clínica
-    const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+    const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
     // Cabeçalho
     doc.setFillColor(...RED);doc.rect(0,0,W,26,'F');
     try{if(logoCircular)doc.addImage(logoCircular,'PNG',margin,3,20,20);else doc.addImage(LOGO_B64,'JPEG',margin,3,20,20);}catch(e){}
@@ -7188,7 +7190,7 @@ async function gerarPDFJogador(){
   // ── Header (igual à ficha clínica) ──
   const clubeNomeFI=DB.config?.clube_nome||document.querySelector('.topbar-title')?.textContent||'Clube';
   const epocaFI=DB.config?.epoca||'2025/2026';
-  const logoCircularFI=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+  const logoCircularFI=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
   doc.setFillColor(...RED);doc.rect(0,0,W,26,'F');
   try{if(logoCircularFI)doc.addImage(logoCircularFI,'PNG',margin,3,20,20);else doc.addImage(LOGO_B64,'JPEG',margin,3,20,20);}catch(e){}
   doc.setTextColor(255,255,255);doc.setFontSize(15);doc.setFont('helvetica','bold');
@@ -7199,7 +7201,7 @@ async function gerarPDFJogador(){
     // ── Player info ──
   doc.setTextColor(0,0,0);
   if(j.foto){
-    try{doc.addImage(j.foto,'JPEG',margin,y,18,18);} catch(e){}
+    try{doc.addImage(await reduzirFoto(j.foto,240,0.85),'JPEG',margin,y,18,18);} catch(e){}
   } else {
     doc.setFillColor(...RED);doc.circle(margin+10,y+10,10,'F');
     doc.setTextColor(255,255,255);doc.setFontSize(11);doc.setFont('helvetica','bold');
@@ -7366,7 +7368,9 @@ async function gerarPDFJogador(){
   if(pre){
     // gestos do pré-teste (compatível com legacy e novas fichas)
     const preGestos = getGestosForAval(pre);
-    checkY(20);
+    const _cats0=[...new Set(preGestos.map(c=>c.cat))];
+    const _rows0=Math.max(1,..._cats0.map(cat=>preGestos.filter(c=>c.cat===cat).length));
+    checkY(14+_rows0*6+14); // título + linhas + legenda — tudo na mesma página
     doc.setDrawColor(...RED);doc.setLineWidth(0.5);doc.line(margin,y,W-margin,y);y+=5;
     doc.setFontSize(10);doc.setFont('helvetica','bold');doc.setTextColor(0,0,0);
     doc.text('Avaliacao Tecnica',margin,y);y+=5;
@@ -7400,18 +7404,19 @@ async function gerarPDFJogador(){
         // Ajuste dinâmico: 3 círculos se tiver final, 2 se só tiver pós, 1 se só pré
         const hasPos=posV!==null&&posV!==undefined;
         const hasFin=finV!==null&&finV!==undefined;
-        const labelMaxW=colW-(hasFin?22:hasPos?16:8);
+        const G=4; // folga para a coluna seguinte
+        const labelMaxW=colW-G-(hasFin?22:hasPos?16:8);
         doc.setFontSize(7);doc.setFont('helvetica','normal');doc.setTextColor(0,0,0);
         doc.text(c.label,cx,y+row*6+4,{maxWidth:labelMaxW});
         // Círculo PRÉ — sempre presente
-        const posXPre=hasFin?(cx+colW-20):hasPos?(cx+colW-13):(cx+colW-7);
+        const posXPre=(hasFin?(cx+colW-20):hasPos?(cx+colW-13):(cx+colW-7))-G;
         const dc=preV>=4?GREEN:preV>=3?ORANGE:RED;
         doc.setFillColor(...dc);doc.circle(posXPre,y+row*6+2.5,2.5,'F');
         doc.setFontSize(7);doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');
         doc.text(''+preV,posXPre,y+row*6+3.5,{align:'center'});
         // Círculo PÓS
         if(hasPos){
-          const posXPos=hasFin?(cx+colW-13):(cx+colW-7);
+          const posXPos=(hasFin?(cx+colW-13):(cx+colW-7))-G;
           const dc2=posV>=4?GREEN:posV>=3?ORANGE:RED;
           doc.setFillColor(...dc2);doc.circle(posXPos,y+row*6+2.5,2.5,'F');
           doc.setFontSize(7);doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');
@@ -7420,9 +7425,9 @@ async function gerarPDFJogador(){
         // Círculo FINAL
         if(hasFin){
           const dc3=finV>=4?GREEN:finV>=3?ORANGE:RED;
-          doc.setFillColor(...dc3);doc.circle(cx+colW-6,y+row*6+2.5,2.5,'F');
+          doc.setFillColor(...dc3);doc.circle(cx+colW-6-G,y+row*6+2.5,2.5,'F');
           doc.setFontSize(7);doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');
-          doc.text(''+finV,cx+colW-6,y+row*6+3.5,{align:'center'});
+          doc.text(''+finV,cx+colW-6-G,y+row*6+3.5,{align:'center'});
         }
         // Evolução — compara último valor com pré
         const lastV=hasFin?finV:hasPos?posV:null;
@@ -7430,7 +7435,7 @@ async function gerarPDFJogador(){
           const evo=lastV-preV;
           doc.setFontSize(6);doc.setFont('helvetica','normal');
           doc.setTextColor(evo>0?22:evo<0?180:107,evo>0?163:evo<0?20:114,evo>0?74:evo<0?20:128);
-          doc.text(evo>0?'+'+evo:evo<0?''+evo:'=',cx+colW-0.5,y+row*6+3.5,{align:'center'});
+          doc.text(evo>0?'+'+evo:evo<0?''+evo:'=',cx+colW-0.5-G,y+row*6+3.5,{align:'center'});
         }
       });
     }
@@ -7440,19 +7445,12 @@ async function gerarPDFJogador(){
     checkY(8);
     doc.setFontSize(7);doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);
     // Círculo pré (vermelho) — posição dinâmica
-    let legX = W-margin-48;
-    doc.setFillColor(...RED);doc.circle(legX,y-1,2,'F');
-    doc.setTextColor(0,0,0);doc.text('Pre',legX+3,y);
-    if(pos){
-      legX+=16;
-      doc.setFillColor(...ORANGE);doc.circle(legX,y-1,2,'F');
-      doc.text('Pos',legX+3,y);
-    }
-    if(fin){
-      legX+=16;
-      doc.setFillColor(...GREEN);doc.circle(legX,y-1,2,'F');
-      doc.text('Final',legX+3,y);
-    }
+    doc.text('Círculos por ordem: '+['Pré',pos?'Pós':null,fin?'Final':null].filter(Boolean).join(' · ')+'   |   Cor = nota:',margin,y);
+    let legX = W-margin-62;
+    [[GREEN,'4-5 Bom'],[ORANGE,'3 Médio'],[RED,'1-2 A melhorar']].forEach(([cor,txt])=>{
+      doc.setFillColor(...cor);doc.circle(legX,y-1,2,'F');
+      doc.setTextColor(0,0,0);doc.text(txt,legX+3,y);legX+=txt.length>8?24:17;
+    });
     y+=6;
 
     // ── SWOT ──
@@ -7687,7 +7685,7 @@ async function gerarReciboMensalidade(pagId){
   const W=210,margin=16,cW=W-margin*2;
   const RED=[139,26,26],GRAY=[107,114,128],BLK=[17,24,39],WHITE=[255,255,255],LGRAY=[243,244,246];
   const clubeNome=DB.config?.clube_nome||'ADB Campo';
-  const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+  const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
   doc.setFillColor(...RED);doc.rect(0,0,W,26,'F');
   try{if(logoCircular)doc.addImage(logoCircular,'PNG',margin,3,20,20);else doc.addImage(LOGO_B64,'JPEG',margin,3,20,20);}catch(e){}
   doc.setTextColor(...WHITE);doc.setFontSize(15);doc.setFont('helvetica','bold');
@@ -8154,7 +8152,7 @@ async function gerarPDFCaixa(){
   const clubeNome=String(DB.config?.clube_nome||document.querySelector('.topbar-title')?.textContent||'GestiOK').trim();
   const epoca=String(_currentEpoca()||'');
   // Logo circular (igual à ficha clínica)
-  const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+  const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
   let y=0;
   // ── Header (igual à ficha clínica) ──
   doc.setFillColor(cr,cg,cb);doc.rect(0,0,W,26,'F');
@@ -8220,7 +8218,7 @@ async function gerarPDFCategoria(){
   const RED=getCorClube?getCorClube():[139,26,26];
   const [cr,cg,cb]=Array.isArray(RED)?RED:[139,26,26];
   const WHITE=[255,255,255],BLK=[17,24,39],GRAY=[107,114,128],LGRAY=[243,244,246];
-  const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+  const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
 
   // Movimentos filtrados (sem transferências internas)
   const filtered=movs.filter(m=>
@@ -8340,7 +8338,7 @@ async function gerarAvisosRenovacao(){
     const RED=[139,26,26],WHITE=[255,255,255],BLK=[17,24,39],GRAY=[107,114,128],LGRAY=[230,232,235];
     const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     const W=210,H=297,margin=18,cW=W-margin*2;
-    const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+    const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
     for(let idx=0;idx<lista.length;idx++){
       const s=lista[idx];
       if(idx>0) doc.addPage();
@@ -8491,7 +8489,7 @@ async function gerarAvisoQuotaUnico(s){
     const RED=[139,26,26],WHITE=[255,255,255],BLK=[17,24,39],GRAY=[107,114,128],LGRAY=[230,232,235];
     const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     const W=210,H=297,margin=18,cW=W-margin*2;
-    const logoCircular=await makeCircularLogo(LOGO_B64,600).catch(()=>null);
+    const logoCircular=await makeCircularLogo(LOGO_B64,240).catch(()=>null);
     // Cabeçalho
     doc.setFillColor(...RED);doc.rect(0,0,W,30,'F');
     try{if(logoCircular)doc.addImage(logoCircular,'PNG',margin,4,22,22);else doc.addImage(LOGO_B64,'JPEG',margin,4,22,22);}catch(e){}
