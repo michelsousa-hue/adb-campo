@@ -2283,6 +2283,7 @@ function renderPresencas(){
   if(prev&&sess.find(s=>s.id===prev))sel.value=prev;
   loadPresencas();
 }
+let presSugeridas=new Set();
 function loadPresencas(){
   const sid=document.getElementById('pres-sel').value,list=document.getElementById('pres-list'),sw=document.getElementById('pres-save-wrap');
   if(!sid){list.innerHTML='<div class="empty-state"><div class="empty-state-icon">📋</div><div class="empty-state-text">Seleciona uma sessão</div></div>';sw.style.display='none';return;}
@@ -2293,8 +2294,14 @@ function loadPresencas(){
     if(typeof v==='string') tempPres[jid]={estado:v};
     else tempPres[jid]={...v};
   });
+  // Sugere "L" a quem estava lesionado na data da sessão e ainda não tem registo
+  presSugeridas=new Set();
+  jogsDoGrupo(s.grupo).forEach(j=>{
+    if(!tempPres[j.id]?.estado&&lesaoNaData(j.id,s.data)){tempPres[j.id]={...(tempPres[j.id]||{}),estado:'L'};presSugeridas.add(j.id);}
+  });
   sw.style.display='block';
   renderPresList(jogsDoGrupo(s.grupo),sid);
+  if(presSugeridas.size)toast(`🔴 ${presSugeridas.size} jogador${presSugeridas.size>1?'es':''} lesionado${presSugeridas.size>1?'s':''} marcado${presSugeridas.size>1?'s':''} com L — confirma e guarda.`);
 }
 function renderPresList(jogs,sid){
   document.getElementById('pres-list').innerHTML=jogs.map(j=>{
@@ -2308,7 +2315,7 @@ function renderPresList(jogs,sid){
     const tagC=les?tagClinica({estado:'Lesionado'}):(cl.estado==='Observação'&&sDat>=hojeISO()?tagClinica(cl):'');
     const detC=les?[lz.tipo,lz.ativa?(lz.inicio?'desde '+fmtDate(lz.inicio):'')+(lz.retorno?' · retorno prev. '+fmtDate(lz.retorno):''):fmtDate(lz.inicio)+' → alta '+fmtDate(lz.fim)].filter(Boolean).join(' · '):'';
     return`<div class="pres-row" style="flex-wrap:wrap;gap:6px;${les?'background:#FFF5F5;border-left:3px solid #EF4444;padding-left:8px':''}">
-      <div class="pres-nome" style="min-width:120px">${j.nome}<span class="pres-sub">#${j.num} ${j.sub}</span>${tagC?`<div style="margin-top:3px">${tagC}</div>`:''}${detC?`<div style="font-size:10px;color:#991B1B;margin-top:2px">${detC}</div>`:''}</div>
+      <div class="pres-nome" style="min-width:120px">${j.nome}<span class="pres-sub">#${j.num} ${j.sub}</span>${tagC?`<div style="margin-top:3px">${tagC}</div>`:''}${detC?`<div style="font-size:10px;color:#991B1B;margin-top:2px">${detC}</div>`:''}${presSugeridas.has(j.id)?`<div style="font-size:10px;color:#7C3AED;margin-top:2px;font-style:italic">L sugerido automaticamente · ainda não guardado</div>`:''}</div>
       <div style="display:flex;gap:4px">
         ${['P','FCA','FSA','L'].map(t=>`<button class="pres-btn ${estado===t?'sel-'+t:''}" onclick="setPres('${j.id}','${t}','${sid}')">${t}</button>`).join('')}
       </div>
@@ -2321,6 +2328,7 @@ function renderPresList(jogs,sid){
   }).join('');
 }
 function setPres(jid,tipo,sid){
+  presSugeridas.delete(jid);
   if(!tempPres[jid])tempPres[jid]={};
   tempPres[jid].estado=tipo;
   const s=DB.sessoes.find(x=>x.id===sid);renderPresList(jogsDoGrupo(s.grupo),sid);
@@ -2347,7 +2355,9 @@ async function savePresencas(){
   }));
   await sb.from('presencas').upsert(rows,{onConflict:'sessao_id,jogador_id'});
   DB.presencas[sid]={...tempPres};
+  presSugeridas=new Set();
   showLoading(false);showSync();toast('✅ Presenças guardadas na cloud!');
+  const s=DB.sessoes.find(x=>x.id===sid);if(s)renderPresList(jogsDoGrupo(s.grupo),sid);
 }
 
 // ═══ JOGADORES ═══
@@ -6088,7 +6098,7 @@ async function gerarPDFClinico(jid){
   doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);doc.setFontSize(9);
   if(c.lesao_tipo){
     doc.text(`Tipo: ${c.lesao_tipo}   |   Membro: ${c.lesao_membro||'—'}`,margin,y);y+=6;
-    doc.text(`Início: ${c.lesao_inicio||'—'}   |   Retorno previsto: ${c.lesao_retorno||'—'}`,margin,y);y+=10;
+    doc.text(`Início: ${fmtDate(c.lesao_inicio)}   |   Retorno previsto: ${fmtDate(c.lesao_retorno)}`,margin,y);y+=10;
   } else {doc.text('Sem lesão activa.',margin,y);y+=10;}
   // ── Contacto de emergência ──
   y=checkPage(y,20);y=section('CONTACTO DE EMERGÊNCIA',y);
@@ -6109,24 +6119,30 @@ async function gerarPDFClinico(jid){
       y=checkPage(y,20);
       doc.setFont('helvetica','bold');doc.setTextColor(...BLK);doc.setFontSize(8);
       const dataFmt=n.data?new Date(n.data).toLocaleDateString('pt-PT'):n.data||'';
-      doc.text(`${dataFmt} · ${n.tipo||'Nota'}`,margin,y);y+=5;
+      const tipoTxt={nota:'Nota',tratamento:'Tratamento',exame:'Exame',alta:'Alta Médica',lesao:'Lesão'}[n.tipo]||n.tipo||'Nota';
+      doc.text(`${dataFmt} · ${tipoTxt}`,margin,y);y+=5;
       doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);
       const ls=doc.splitTextToSize(n.texto||'',cW-6);
       doc.text(ls,margin+3,y);y+=ls.length*4.5+5;
     });
   }
   // ── Historial de lesões (lesões anteriores se houver) ──
-  const lesoesPrev=(c.historial_lesoes||[]);
+  const lesoesPrev=historicoLesoes(c);
+  y=checkPage(y,30);y=section(`HISTORIAL DE LESÕES (${lesoesPrev.length})`,y);
   if(lesoesPrev.length){
-    y=checkPage(y,30);y=section('HISTORIAL DE LESÕES',y);
+    const totalDias=lesoesPrev.reduce((t,l)=>t+diasEntre(l.lesao_inicio,l.lesao_alta),0);
     lesoesPrev.forEach(l=>{
-      y=checkPage(y,18);
+      y=checkPage(y,12);
+      const d=diasEntre(l.lesao_inicio,l.lesao_alta);
       doc.setFont('helvetica','bold');doc.setTextColor(...BLK);doc.setFontSize(8);
-      doc.text(`${l.tipo||'—'}  ·  ${l.membro||'—'}  ·  ${l.inicio||'—'} → ${l.retorno||'—'}`,margin,y);y+=5;
-      if(l.obs){doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);const ls=doc.splitTextToSize(l.obs,cW-4);doc.text(ls,margin+3,y);y+=ls.length*4.5;}
-      y+=4;
+      doc.text(`${l.lesao_tipo||'Lesão'}${l.lesao_membro?' ('+l.lesao_membro+')':''}`,margin,y);
+      doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);
+      doc.text(`${fmtDate(l.lesao_inicio)} → ${fmtDate(l.lesao_alta)}  ·  ${d} dia${d===1?'':'s'}`,W-margin,y,{align:'right'});
+      y+=6;
     });
-  }
+    doc.setFont('helvetica','italic');doc.setTextColor(...GRAY);doc.setFontSize(8);
+    doc.text(`Total: ${totalDias} dia${totalDias===1?'':'s'} de paragem por lesão.`,margin,y);y+=8;
+  } else {doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);doc.setFontSize(9);doc.text('Sem lesões anteriores registadas.',margin,y);y+=10;}
   // ── Rodapé em todas as páginas ──
   const pageCount=doc.internal.getNumberOfPages();
   for(let i=1;i<=pageCount;i++){
