@@ -399,6 +399,7 @@ textarea.form-input{resize:vertical;min-height:70px}
         <div class="page-header">
           <div><div class="page-title">Jogadores</div></div>
           <div style="display:flex;gap:8px">
+            <button class="btn" id="btn-comprimir-fotos" onclick="comprimirFotosJogadores()" style="background:#F0FDF4;color:#166534;border-color:#BBF7D0;display:none" title="Reduz o tamanho das fotos já guardadas para ocupar menos espaço">🗜️ Comprimir fotos</button>
             <button class="btn" onclick="openModalSubirEscalao()" style="background:#EFF6FF;color:#1E40AF;border-color:#BFDBFE">⬆️ Subir Escalão</button>
             <button class="btn btn-primary" onclick="popularSelectsSub();editingJogId=null;editingFotoB64=null;document.querySelector('#modal-jogador .modal-title').textContent='Novo Jogador';document.querySelector('#modal-jogador .btn-primary').textContent='Adicionar Jogador';openModal('modal-jogador')">+ Novo Jogador</button>
           </div>
@@ -1684,6 +1685,31 @@ function reduzirFoto(dataUrl,max=400,q=0.8){
     img.src=dataUrl;
   });
 }
+// Comprime as fotos já guardadas (só as que valem a pena) — botão na página Jogadores
+const FOTO_MAX_KB=40;
+function kbFoto(f){return Math.round((f||'').length*0.75/1024);}
+async function comprimirFotosJogadores(){
+  const alvo=DB.jogadores.filter(j=>typeof j.foto==='string'&&j.foto.startsWith('data:image')&&kbFoto(j.foto)>FOTO_MAX_KB);
+  const totalAntes=DB.jogadores.reduce((s,j)=>s+kbFoto(typeof j.foto==='string'?j.foto:''),0);
+  if(!alvo.length){toast(`✅ Todas as fotos já estão leves (total ${totalAntes} KB)`);return;}
+  const kbAlvo=alvo.reduce((s,j)=>s+kbFoto(j.foto),0);
+  if(!confirm(`Há ${alvo.length} foto(s) com mais de ${FOTO_MAX_KB} KB (${kbAlvo} KB no total).\n\nComprimir agora? As fotos continuam nítidas no ecrã e nos PDFs.`))return;
+  showLoading(true);
+  let ok=0,falhas=0,poupado=0;
+  for(const j of alvo){
+    try{
+      let nova=await reduzirFoto(j.foto,320,0.72);
+      if(kbFoto(nova)>FOTO_MAX_KB)nova=await reduzirFoto(nova,260,0.65);
+      if(kbFoto(nova)>=kbFoto(j.foto))continue;
+      const {error}=await sb.from('jogadores').update({foto:nova}).eq('id',j.id);
+      if(error){falhas++;continue;}
+      poupado+=kbFoto(j.foto)-kbFoto(nova);j.foto=nova;ok++;
+    }catch(e){falhas++;}
+  }
+  showLoading(false);
+  toast(`🗜️ ${ok} foto(s) comprimida(s) — poupados ${poupado} KB${falhas?` · ${falhas} falharam`:''}`);
+  renderJogadores();
+}
 let _loadingData = false;
 async function loadAllData(){
   if(_loadingData) return;
@@ -2277,8 +2303,9 @@ function renderPresList(jogs,sid){
     const pont=p.pontual;
     const qual=p.qualidade||0;
     const stars=[1,2,3,4,5].map(n=>`<button onclick="setQual('${j.id}','${sid}',${n})" style="background:none;border:none;cursor:pointer;font-size:14px;padding:1px;color:${qual>=n?'#EF9F27':'#D1D5DB'}" title="${['Fraco','Insuficiente','Normal','Bom','Excelente'][n-1]}">★</button>`).join('');
-    return`<div class="pres-row" style="flex-wrap:wrap;gap:6px">
-      <div class="pres-nome" style="min-width:120px">${j.nome}<span class="pres-sub">#${j.num} ${j.sub}</span></div>
+    const cl=estadoClinico(j.id),les=cl.estado==='Lesionado',tagC=tagClinica(cl),detC=les?detalheLesao(cl):'';
+    return`<div class="pres-row" style="flex-wrap:wrap;gap:6px;${les?'background:#FFF5F5;border-left:3px solid #EF4444;padding-left:8px':''}">
+      <div class="pres-nome" style="min-width:120px">${j.nome}<span class="pres-sub">#${j.num} ${j.sub}</span>${tagC?`<div style="margin-top:3px">${tagC}</div>`:''}${detC?`<div style="font-size:10px;color:#991B1B;margin-top:2px">${detC}</div>`:''}</div>
       <div style="display:flex;gap:4px">
         ${['P','FCA','FSA','L'].map(t=>`<button class="pres-btn ${estado===t?'sel-'+t:''}" onclick="setPres('${j.id}','${t}','${sid}')">${t}</button>`).join('')}
       </div>
@@ -2323,6 +2350,8 @@ async function savePresencas(){
 // ═══ JOGADORES ═══
 function renderJogadores(){
   buildGrupoTabs('jog-gtabs','jogadores');
+  const btnCF=document.getElementById('btn-comprimir-fotos');
+  if(btnCF)btnCF.style.display=(!currentUser?.grupos&&currentUser?.role!=='tesoureiro')?'':'none';
   const g=currentGrupo.jogadores,jogs=jogsDoGrupo(g),sess=sessDoGrupo(g);
   document.getElementById('jog-tbody').innerHTML=jogs.length?jogs.map(j=>{
     const st=statsJogador(j,sess);
@@ -3269,25 +3298,44 @@ function autoConcentracao(){
   const cm=(total%60).toString().padStart(2,'0');
   document.getElementById('conv-conc').value=`${ch}:${cm}`;
 }
+// Estado clínico do jogador (Apto / Lesionado / Observação)
+function estadoClinico(jid){return (DB.clinico||[]).find(x=>x.jogador_id===jid)||{};}
+function isLesionado(jid){return estadoClinico(jid).estado==='Lesionado';}
+function detalheLesao(c){return [c.lesao_tipo,c.lesao_retorno?'retorno prev. '+fmtDate(c.lesao_retorno):''].filter(Boolean).join(' · ');}
+function tagClinica(c){
+  if(c.estado==='Lesionado')return`<span style="background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;white-space:nowrap">🔴 LESIONADO</span>`;
+  if(c.estado==='Observação')return`<span style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;white-space:nowrap">🟡 OBSERVAÇÃO</span>`;
+  return'';
+}
+function convJogRow(j,corMeta){
+  const c=estadoClinico(j.id),les=c.estado==='Lesionado',det=detalheLesao(c),tag=tagClinica(c);
+  return `<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12px;cursor:${les?'not-allowed':'pointer'};${les?'opacity:.75;background:#FFF5F5':''}" ${les?`title="Lesionado${det?' — '+det:''}. Só pode ser convocado depois de ter alta na ficha clínica."`:''}><input type="checkbox" ${les?'disabled':(convSel.includes(j.id)?'checked':'')} onchange="toggleConv('${j.id}',this.checked)"><span style="display:flex;flex-direction:column"><span><span style="font-weight:500;${les?'text-decoration:line-through;color:#991B1B':''}">${j.nome}</span> <span style="color:${corMeta}">#${j.num} · ${j.sub}</span></span>${les&&det?`<span style="font-size:10px;color:#991B1B">${det}</span>`:''}</span>${tag?`<span style="margin-left:auto">${tag}</span>`:''}</label>`;
+}
 function renderConvocatoria(){
   buildGrupoTabs('conv-gtabs','convocatoria');
   const g=currentGrupo.convocatoria,jogsGrupo=jogsDoGrupo(g);
   // Jogadores de outros escalões (para convocar especialmente)
   const jogsOutros=DB.jogadores.filter(j=>!jogsDoGrupo(g).find(x=>x.id===j.id)).sort((a,b)=>a.nome.localeCompare(b.nome));
-  if(!convSel.length)convSel=jogsGrupo.map(j=>j.id);
+  if(!convSel.length)convSel=jogsGrupo.filter(j=>!isLesionado(j.id)).map(j=>j.id);
+  convSel=convSel.filter(id=>!isLesionado(id));
+  const nLes=jogsGrupo.filter(j=>isLesionado(j.id)).length;
   let html=`<div style="font-size:11px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Grupo ${g}</div>`;
-  html+=jogsGrupo.map(j=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12px;cursor:pointer"><input type="checkbox" ${convSel.includes(j.id)?'checked':''} onchange="toggleConv('${j.id}',this.checked)"><span style="font-weight:500">${j.nome}</span><span style="color:var(--gray-400)">#${j.num} · ${j.sub}</span></label>`).join('');
+  if(nLes)html+=`<div style="background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;border-radius:8px;padding:6px 10px;font-size:11px;margin-bottom:8px">🔴 ${nLes} jogador${nLes>1?'es':''} lesionado${nLes>1?'s':''} — não ${nLes>1?'podem':'pode'} ser convocado${nLes>1?'s':''} até ter${nLes>1?'em':''} alta na ficha clínica.</div>`;
+  html+=jogsGrupo.map(j=>convJogRow(j,'var(--gray-400)')).join('');
   if(jogsOutros.length){
     html+=`<div style="font-size:11px;font-weight:600;color:var(--amber);text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px">Outros escalões</div>`;
-    html+=jogsOutros.map(j=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12px;cursor:pointer"><input type="checkbox" ${convSel.includes(j.id)?'checked':''} onchange="toggleConv('${j.id}',this.checked)"><span style="font-weight:500">${j.nome}</span><span style="color:var(--amber)">#${j.num} · ${j.sub}</span></label>`).join('');
+    html+=jogsOutros.map(j=>convJogRow(j,'var(--amber)')).join('');
   }
   document.getElementById('conv-jog-list').innerHTML=html;
   document.getElementById('conv-preview-wrap').innerHTML='';
 }
-function toggleConv(id,v){if(v)convSel.push(id);else convSel=convSel.filter(x=>x!==id);}
+function toggleConv(id,v){
+  if(v&&isLesionado(id)){toast('🔴 Jogador lesionado — só pode ser convocado depois de ter alta.');renderConvocatoria();return;}
+  if(v){if(!convSel.includes(id))convSel.push(id);}else convSel=convSel.filter(x=>x!==id);
+}
 function gerarConv(){
   const data=document.getElementById('conv-data').value,hora=document.getElementById('conv-hora').value,conc=document.getElementById('conv-conc').value,adv=document.getElementById('conv-adv').value,local=document.getElementById('conv-local').value;
-  const g=currentGrupo.convocatoria,jogs=DB.jogadores.filter(j=>convSel.includes(j.id)),sess=sessDoGrupo(g);
+  const g=currentGrupo.convocatoria,jogs=DB.jogadores.filter(j=>convSel.includes(j.id)&&!isLesionado(j.id)),sess=sessDoGrupo(g);
   document.getElementById('conv-preview-wrap').innerHTML=`<div class="conv-preview"><div class="conv-header"><img src="${LOGO_B64}" style="width:52px;height:52px;object-fit:contain;border-radius:4px" alt="ADB Campo"><div style="font-size:16px;font-weight:700;margin-top:4px">ADB CAMPO</div><div style="font-size:12px;color:var(--gray-500)">Associação Desportiva de Barcelos — Hóquei em Patins</div><div style="font-size:13px;font-weight:600;margin-top:8px;color:var(--red)">CONVOCATÓRIA ${g.toUpperCase()}</div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;font-size:12px"><div><span style="color:var(--gray-500)">Data:</span> <strong>${fmtDate(data)||'—'}</strong></div><div><span style="color:var(--gray-500)">Hora do jogo:</span> <strong>${hora||'—'}</strong></div><div><span style="color:var(--gray-500)">Concentração:</span> <strong>${conc||'—'}</strong></div><div><span style="color:var(--gray-500)">Adversário:</span> <strong>${adv||'—'}</strong></div><div><span style="color:var(--gray-500)">Local:</span> <strong>${local||'—'}</strong></div></div><div style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Jogadores convocados (${jogs.length})</div>${jogs.map((j,i)=>{const st=statsJogador(j,sess);return`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12px"><span>${i+1}. <strong>${j.nome}</strong> <span style="color:var(--gray-400)">#${j.num} (${j.sub})</span></span><span class="badge ${st.taxa>=META?'badge-ok':'badge-warn'}">${st.taxa}%</span></div>`;}).join('')}<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--gray-200);font-size:10px;color:var(--gray-400);text-align:center">Gerado em ${new Date().toLocaleDateString('pt-PT')} · ADB Campo</div></div>`;
 }
 
@@ -3300,7 +3348,7 @@ async function gerarPDFConvocatoria(){try{
   const local=document.getElementById('conv-local').value||'';
   const g=currentGrupo.convocatoria;
   const sess=sessDoGrupo(g);
-  const jogs=DB.jogadores.filter(j=>convSel.includes(j.id));
+  const jogs=DB.jogadores.filter(j=>convSel.includes(j.id)&&!isLesionado(j.id));
   if(!jogs.length){toast('Seleciona pelo menos um jogador!');return;}
   const {jsPDF}=window.jspdf;
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
@@ -5697,6 +5745,17 @@ function setFichaTab(tab){
 }
 
 // ═══ FICHA CLÍNICA ═══
+// Aceita altura em metros (1,45) ou centímetros (145) e devolve sempre cm
+function alturaCm(v){
+  let a=parseFloat(String(v??'').replace(',','.'));
+  if(!a||a<=0)return null;
+  if(a<3)a=a*100;          // estava em metros
+  return Math.round(a*10)/10;
+}
+function calcIMC(peso,altura){
+  const p=parseFloat(String(peso??'').replace(',','.')),a=alturaCm(altura);
+  return (p&&a)?(p/(a/100)**2).toFixed(1):null;
+}
 function renderFichaClinico(jid){
   const div=document.getElementById('ficha-content');
   const j=DB.jogadores.find(x=>x.id===jid); if(!j)return;
@@ -5705,8 +5764,9 @@ function renderFichaClinico(jid){
   const ini=j.nome.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
   const estado=clinData.estado||'Apto';
   const estadoCls=estado==='Apto'?'clin-apto':estado==='Lesionado'?'clin-lesionado':'clin-observacao';
-  const peso=clinData.peso||'—';const altura=clinData.altura||'—';
-  const imc=(clinData.peso&&clinData.altura)?(clinData.peso/(clinData.altura/100)**2).toFixed(1):'—';
+  const altCm=alturaCm(clinData.altura);
+  const peso=clinData.peso||'—';const altura=altCm||'—';
+  const imc=calcIMC(clinData.peso,clinData.altura)||'—';
   const isCoord=!currentUser?.grupos&&currentUser?.role!=='tesoureiro';
   div.innerHTML=`
     <div class="clin-header-card">
@@ -5784,7 +5844,7 @@ function openModalClinEdit(jid){
         <div class="form-group"><label class="form-label">Peso (kg)</label><input type="number" class="form-input" id="mce-peso" placeholder="ex: 65" step="0.1" min="0"></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Altura (cm)</label><input type="number" class="form-input" id="mce-altura" placeholder="ex: 175" min="0"></div>
+        <div class="form-group"><label class="form-label">Altura (cm ou m)</label><input type="number" class="form-input" id="mce-altura" placeholder="ex: 145 ou 1.45" min="0" step="any"></div>
         <div class="form-group"><label class="form-label">Lesão — Tipo</label><input type="text" class="form-input" id="mce-lesao-tipo" placeholder="ex: Entorse tornozelo"></div>
       </div>
       <div class="form-row">
@@ -5822,7 +5882,7 @@ async function saveClinData(){
     jogador_id:jid,
     estado:document.getElementById('mce-estado').value,
     peso:parseFloat(document.getElementById('mce-peso').value)||null,
-    altura:parseFloat(document.getElementById('mce-altura').value)||null,
+    altura:alturaCm(document.getElementById('mce-altura').value),
     lesao_tipo:document.getElementById('mce-lesao-tipo').value.trim()||null,
     lesao_membro:document.getElementById('mce-lesao-membro').value.trim()||null,
     lesao_inicio:document.getElementById('mce-lesao-inicio').value||null,
@@ -5969,8 +6029,8 @@ async function gerarPDFClinico(jid){
   y=section('DADOS ANTROPOMÉTRICOS',y);
   doc.setFont('helvetica','normal');doc.setTextColor(...GRAY);doc.setFontSize(9);
   const peso=c.peso?`${c.peso} kg`:'N/D';
-  const alt=c.altura?`${c.altura} cm`:'N/D';
-  const imc=(c.peso&&c.altura)?(c.peso/(c.altura/100)**2).toFixed(1):'N/D';
+  const alt=alturaCm(c.altura)?`${alturaCm(c.altura)} cm`:'N/D';
+  const imc=calcIMC(c.peso,c.altura)||'N/D';
   doc.text(`Peso: ${peso}   |   Altura: ${alt}   |   IMC: ${imc}`,margin,y);y+=12;
   // ── Lesão activa ──
   y=checkPage(y,25);y=section('LESÃO ACTIVA',y);
