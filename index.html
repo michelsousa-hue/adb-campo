@@ -2283,6 +2283,12 @@ function renderPresencas(){
   if(prev&&sess.find(s=>s.id===prev))sel.value=prev;
   loadPresencas();
 }
+function toggleTodosJogos(btn,n){
+  const extras=btn.parentElement.querySelectorAll('.jogo-extra');
+  const abrir=extras[0]&&extras[0].style.display==='none';
+  extras.forEach(e=>e.style.display=abrir?'flex':'none');
+  btn.textContent=abrir?'▲ Mostrar só os últimos 5':`👁️ Ver todos os jogos (${n})`;
+}
 let presSugeridas=new Set();
 function loadPresencas(){
   const sid=document.getElementById('pres-sel').value,list=document.getElementById('pres-list'),sw=document.getElementById('pres-save-wrap');
@@ -2617,12 +2623,12 @@ function renderFicha(){
           <div class="metric-card"><div class="metric-label">Defesas GR</div><div class="metric-value" style="color:#2563EB">${sj.totalDefesas}</div></div>
         </div>
         <div style="margin-top:10px">
-          ${(DB.jogos||[]).filter(jg=>(jg.tempos||{})[j.id]!==undefined).sort((a,b)=>b.data.localeCompare(a.data)).slice(0,5).map(jg=>{
+          ${(DB.jogos||[]).filter(jg=>(jg.tempos||{})[j.id]!==undefined).sort((a,b)=>b.data.localeCompare(a.data)).map((jg,iJ)=>{
             const mins=Math.floor((jg.tempos[j.id]||0)/60);
             const golos=(jg.golos_jog||{})[j.id]||0;
             const defesas=(jg.defesas_jog||{})[j.id]||0;
             const res=jg.score_h>jg.score_a?'badge-ok':jg.score_h<jg.score_a?'badge-danger':'badge-gray';
-            return`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--gray-100);font-size:12px">
+            return`<div class="${iJ>=5?'jogo-extra':''}" style="${iJ>=5?'display:none;':'display:flex;'}justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--gray-100);font-size:12px">
               <div><strong>${jg.adversario}</strong> <span style="color:var(--gray-400);font-size:11px">${fmtDate(jg.data)}</span></div>
               <div style="display:flex;gap:8px;align-items:center">
                 <span class="badge ${res}">${resTxt(jg,'—')}</span>
@@ -2632,6 +2638,7 @@ function renderFicha(){
               </div>
             </div>`;
           }).join('')||''}
+          ${sj.numJogos>5?`<button class="btn btn-sm" style="margin-top:8px;width:100%" onclick="toggleTodosJogos(this,${sj.numJogos})">👁️ Ver todos os jogos (${sj.numJogos})</button>`:''}
         </div>`;
       })()}
     </div>
@@ -7335,29 +7342,6 @@ async function gerarPDFJogador(){
       doc.text(m.val,mx+smW/2,y+11,{align:'center'});
     });
     y+=18;
-    // Últimos jogos
-    const ultimosJogos=(DB.jogos||[]).filter(jg=>(jg.tempos||{})[j.id]!==undefined).sort((a,b)=>b.data.localeCompare(a.data)).slice(0,5);
-    if(ultimosJogos.length){
-      doc.setFontSize(8);doc.setFont('helvetica','bold');doc.setTextColor(0,0,0);
-      doc.text('Ultimos jogos',margin,y);y+=5;
-      ultimosJogos.forEach(function(jg){
-        if(y>272){doc.addPage();y=16;}
-        const mins=Math.floor((jg.tempos[j.id]||0)/60);
-        const golos=(jg.golos_jog||{})[j.id]||0;
-        const defesas=(jg.defesas_jog||{})[j.id]||0;
-        const resColor=jg.score_h>jg.score_a?GREEN:jg.score_h<jg.score_a?RED:GRAY;
-        doc.setFontSize(8);doc.setFont('helvetica','normal');doc.setTextColor(0,0,0);
-        doc.text(jg.adversario,margin+2,y);
-        doc.setTextColor(...GRAY);doc.text(fmtDate(jg.data),margin+55,y);
-        doc.setTextColor(...resColor);doc.setFont('helvetica','bold');
-        doc.text(resTxt(jg,'—'),margin+90,y);
-        doc.setTextColor(...GRAY);doc.setFont('helvetica','normal');
-        doc.text(mins+"'",margin+105,y);
-        if(golos>0){doc.setTextColor(...RED);doc.text(golos+(golos>1?' golos':' golo'),margin+118,y);}
-        if(defesas>0){doc.setTextColor(37,99,235);doc.text('🛡️×'+defesas,margin+133,y);}
-        y+=5;
-      });
-    }
     y+=4;
   }
 
