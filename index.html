@@ -2303,7 +2303,10 @@ function renderPresList(jogs,sid){
     const pont=p.pontual;
     const qual=p.qualidade||0;
     const stars=[1,2,3,4,5].map(n=>`<button onclick="setQual('${j.id}','${sid}',${n})" style="background:none;border:none;cursor:pointer;font-size:14px;padding:1px;color:${qual>=n?'#EF9F27':'#D1D5DB'}" title="${['Fraco','Insuficiente','Normal','Bom','Excelente'][n-1]}">★</button>`).join('');
-    const cl=estadoClinico(j.id),les=cl.estado==='Lesionado',tagC=tagClinica(cl),detC=les?detalheLesao(cl):'';
+    const sDat=(DB.sessoes.find(x=>x.id===sid)||{}).data,lz=lesaoNaData(j.id,sDat),les=!!lz;
+    const cl=estadoClinico(j.id);
+    const tagC=les?tagClinica({estado:'Lesionado'}):(cl.estado==='Observação'&&sDat>=hojeISO()?tagClinica(cl):'');
+    const detC=les?[lz.tipo,lz.ativa?(lz.inicio?'desde '+fmtDate(lz.inicio):'')+(lz.retorno?' · retorno prev. '+fmtDate(lz.retorno):''):fmtDate(lz.inicio)+' → alta '+fmtDate(lz.fim)].filter(Boolean).join(' · '):'';
     return`<div class="pres-row" style="flex-wrap:wrap;gap:6px;${les?'background:#FFF5F5;border-left:3px solid #EF4444;padding-left:8px':''}">
       <div class="pres-nome" style="min-width:120px">${j.nome}<span class="pres-sub">#${j.num} ${j.sub}</span>${tagC?`<div style="margin-top:3px">${tagC}</div>`:''}${detC?`<div style="font-size:10px;color:#991B1B;margin-top:2px">${detC}</div>`:''}</div>
       <div style="display:flex;gap:4px">
@@ -3302,6 +3305,20 @@ function autoConcentracao(){
 function estadoClinico(jid){return (DB.clinico||[]).find(x=>x.jogador_id===jid)||{};}
 function isLesionado(jid){return estadoClinico(jid).estado==='Lesionado';}
 function detalheLesao(c){return [c.lesao_tipo,c.lesao_retorno?'retorno prev. '+fmtDate(c.lesao_retorno):''].filter(Boolean).join(' · ');}
+function hojeISO(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);}
+function diasEntre(a,b){return Math.round((new Date(b)-new Date(a))/86400000);}
+// Lesões já com alta (guardadas na linha do tempo da ficha clínica)
+function historicoLesoes(c){return (c.notas||[]).filter(n=>n.tipo==='alta'&&n.lesao_inicio&&n.lesao_alta).sort((a,b)=>b.lesao_inicio.localeCompare(a.lesao_inicio));}
+// Estava lesionado nesta data? Devolve {ativa, tipo, inicio, fim} ou null
+function lesaoNaData(jid,data){
+  const c=estadoClinico(jid);if(!data)return null;
+  if(c.estado==='Lesionado'){
+    const ini=c.lesao_inicio;
+    if(ini?data>=ini:data>=hojeISO())return{ativa:true,tipo:c.lesao_tipo,inicio:ini,retorno:c.lesao_retorno};
+  }
+  const ep=historicoLesoes(c).find(n=>data>=n.lesao_inicio&&data<n.lesao_alta);
+  return ep?{ativa:false,tipo:ep.lesao_tipo,inicio:ep.lesao_inicio,fim:ep.lesao_alta}:null;
+}
 function tagClinica(c){
   if(c.estado==='Lesionado')return`<span style="background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;white-space:nowrap">🔴 LESIONADO</span>`;
   if(c.estado==='Observação')return`<span style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;white-space:nowrap">🟡 OBSERVAÇÃO</span>`;
@@ -5800,6 +5817,10 @@ function renderFichaClinico(jid){
         </div>`:
         '<div style="font-size:12px;color:var(--gray-400)">Sem lesão activa registada.</div>'}
     </div>
+    ${(()=>{const h=historicoLesoes(clinData);return`<div class="clin-section">
+      <div class="clin-section-title">📚 Histórico de Lesões <span style="font-weight:600;color:var(--gray-400)">${h.length}</span></div>
+      ${h.length?h.map(n=>{const d=diasEntre(n.lesao_inicio,n.lesao_alta);return`<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--gray-100);font-size:12px;flex-wrap:wrap"><span><strong>${n.lesao_tipo||'Lesão'}</strong>${n.lesao_membro?` <span style="color:var(--gray-500)">(${n.lesao_membro})</span>`:''}</span><span style="color:var(--gray-600)">${fmtDate(n.lesao_inicio)} → ${fmtDate(n.lesao_alta)} · <strong>${d} dia${d===1?'':'s'}</strong></span></div>`;}).join(''):'<div style="font-size:12px;color:var(--gray-400)">Sem lesões anteriores registadas.</div>'}
+    </div>`;})()}
     <div class="clin-section">
       <div class="clin-section-title">📅 Linha do Tempo
         ${isCoord?`<button class="btn btn-sm" onclick="openModalNotaClinica('${j.id}')" style="color:#2563EB;border-color:#BFDBFE">+ Nota</button>`:''}
@@ -5807,7 +5828,7 @@ function renderFichaClinico(jid){
       ${notas.length?`<ul class="clin-timeline">${notas.map((n,i)=>`<li class="clin-tl-item">
         <div class="clin-tl-dot" style="background:${n.tipo==='alta'?'#059669':n.tipo==='tratamento'?'#D97706':n.tipo==='exame'?'#7C3AED':'#DC2626'}"></div>
         <div style="flex:1">
-          <div class="clin-tl-date">${new Date(n.data).toLocaleDateString('pt-PT')} · ${n.tipo==='nota'?'📝 Nota':n.tipo==='tratamento'?'💊 Tratamento':n.tipo==='exame'?'🔬 Exame':'✅ Alta Médica'}</div>
+          <div class="clin-tl-date">${new Date(n.data).toLocaleDateString('pt-PT')} · ${n.tipo==='nota'?'📝 Nota':n.tipo==='tratamento'?'💊 Tratamento':n.tipo==='exame'?'🔬 Exame':n.tipo==='lesao'?'🦴 Lesão':'✅ Alta Médica'}</div>
           <div class="clin-tl-text">${n.texto}</div>
         </div>
         ${isCoord?`<button onclick="deleteNotaClinica('${j.id}',${i})" style="background:none;border:none;cursor:pointer;font-size:14px;color:var(--gray-400)">🗑️</button>`:''}
@@ -5851,7 +5872,11 @@ function openModalClinEdit(jid){
         <div class="form-group"><label class="form-label">Membro</label><input type="text" class="form-input" id="mce-lesao-membro" placeholder="ex: Pé direito"></div>
         <div class="form-group"><label class="form-label">Início lesão</label><input type="date" class="form-input" id="mce-lesao-inicio"></div>
       </div>
-      <div class="form-group" style="margin-bottom:10px"><label class="form-label">Retorno previsto</label><input type="date" class="form-input" id="mce-lesao-retorno"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Retorno previsto</label><input type="date" class="form-input" id="mce-lesao-retorno"></div>
+        <div class="form-group" id="mce-alta-wrap" style="display:none"><label class="form-label" style="color:#059669">✅ Data de alta</label><input type="date" class="form-input" id="mce-lesao-alta"></div>
+      </div>
+      <div id="mce-alta-info" style="display:none;font-size:11px;color:#065F46;background:#D1FAE5;border-radius:8px;padding:6px 10px;margin-bottom:10px">A lesão fica guardada no histórico (início → alta) e o jogador volta a poder ser convocado.</div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Emergência — Nome</label><input type="text" class="form-input" id="mce-emerg-nome" placeholder="Nome"></div>
         <div class="form-group"><label class="form-label">Emergência — Tel</label><input type="tel" class="form-input" id="mce-emerg-tel" placeholder="912 345 678"></div>
@@ -5870,6 +5895,17 @@ function openModalClinEdit(jid){
   document.getElementById('mce-lesao-membro').value=c.lesao_membro||'';
   document.getElementById('mce-lesao-inicio').value=c.lesao_inicio||'';
   document.getElementById('mce-lesao-retorno').value=c.lesao_retorno||'';
+  const selE=document.getElementById('mce-estado');
+  selE.dataset.anterior=c.estado||'Apto';
+  document.getElementById('mce-lesao-alta').value='';
+  selE.onchange=()=>{
+    const darAlta=selE.dataset.anterior==='Lesionado'&&selE.value!=='Lesionado';
+    document.getElementById('mce-alta-wrap').style.display=darAlta?'':'none';
+    document.getElementById('mce-alta-info').style.display=darAlta?'':'none';
+    if(darAlta&&!document.getElementById('mce-lesao-alta').value)document.getElementById('mce-lesao-alta').value=hojeISO();
+    if(selE.value==='Lesionado'&&!document.getElementById('mce-lesao-inicio').value)document.getElementById('mce-lesao-inicio').value=hojeISO();
+  };
+  selE.onchange();
   document.getElementById('mce-emerg-nome').value=c.emerg_nome||'';
   document.getElementById('mce-emerg-tel').value=c.emerg_tel||'';
   document.getElementById('mce-obs').value=c.obs_gerais||'';
@@ -5891,20 +5927,35 @@ async function saveClinData(){
     emerg_tel:document.getElementById('mce-emerg-tel').value.trim()||null,
     obs_gerais:document.getElementById('mce-obs').value.trim()||null,
   };
-  showLoading(true);
   const existing=DB.clinico?.find(x=>x.jogador_id===jid);
+  const antes=existing?.estado||'Apto';
+  let notas=[...(existing?.notas||[])],msgExtra='';
+  if(rec.estado==='Lesionado'){
+    if(!rec.lesao_inicio)rec.lesao_inicio=hojeISO();
+    if(antes!=='Lesionado')notas.push({data:rec.lesao_inicio,tipo:'lesao',texto:`Lesão: ${rec.lesao_tipo||'não especificada'}${rec.lesao_membro?' ('+rec.lesao_membro+')':''}`});
+  } else if(antes==='Lesionado'){
+    const alta=document.getElementById('mce-lesao-alta').value||hojeISO();
+    const ini=rec.lesao_inicio||existing?.lesao_inicio;
+    if(ini&&alta<ini){toast('⚠️ A data de alta não pode ser antes do início da lesão.');return;}
+    const d=ini?diasEntre(ini,alta):null;
+    notas.push({data:alta,tipo:'alta',texto:`Alta — ${rec.lesao_tipo||'lesão'}${rec.lesao_membro?' ('+rec.lesao_membro+')':''}${ini?` · lesionado de ${fmtDate(ini)} a ${fmtDate(alta)} (${d} dia${d===1?'':'s'})`:''}`,lesao_inicio:ini||null,lesao_alta:alta,lesao_tipo:rec.lesao_tipo,lesao_membro:rec.lesao_membro});
+    rec.lesao_tipo=rec.lesao_membro=rec.lesao_inicio=rec.lesao_retorno=null;
+    msgExtra=' Alta registada no histórico.';
+  }
+  rec.notas=notas;
+  showLoading(true);
   if(existing){
-    await sb.from('clinico').update(rec).eq('jogador_id',jid);
+    const {error}=await sb.from('clinico').update(rec).eq('jogador_id',jid);
+    if(error){showLoading(false);toast('❌ Erro ao guardar: '+error.message);return;}
     Object.assign(existing,rec);
   } else {
-    rec.notas=[];
     await sb.from('clinico').insert(rec);
     DB.clinico=DB.clinico||[];
     DB.clinico.push(rec);
   }
   showLoading(false);
   closeModal('modal-clin-edit');
-  toast('✅ Dados clínicos guardados!');
+  toast('✅ Dados clínicos guardados!'+msgExtra);
   renderFichaClinico(jid);
 }
 
