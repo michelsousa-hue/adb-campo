@@ -2623,12 +2623,12 @@ function renderFicha(){
             const defesas=(jg.defesas_jog||{})[j.id]||0;
             const res=jg.score_h>jg.score_a?'badge-ok':jg.score_h<jg.score_a?'badge-danger':'badge-gray';
             return`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--gray-100);font-size:12px">
-              <div><strong>\${jg.adversario}</strong> <span style="color:var(--gray-400);font-size:11px">\${fmtDate(jg.data)}</span></div>
+              <div><strong>${jg.adversario}</strong> <span style="color:var(--gray-400);font-size:11px">${fmtDate(jg.data)}</span></div>
               <div style="display:flex;gap:8px;align-items:center">
-                <span class="badge \${res}">\${resTxt(jg,'—')}</span>
-                <span style="color:var(--gray-500)">\${mins}'</span>
-                \${golos?'<span style="color:var(--red);font-weight:700">⚽×'+golos+'</span>':''}
-                \${defesas?'<span style="color:#2563EB;font-weight:700">🛡️×'+defesas+'</span>':''}
+                <span class="badge ${res}">${resTxt(jg,'—')}</span>
+                <span style="color:var(--gray-500)">${mins}'</span>
+                ${golos?'<span style="color:var(--red);font-weight:700">⚽×'+golos+'</span>':''}
+                ${defesas?'<span style="color:#2563EB;font-weight:700">🛡️×'+defesas+'</span>':''}
               </div>
             </div>`;
           }).join('')||''}
