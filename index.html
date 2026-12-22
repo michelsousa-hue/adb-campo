@@ -617,7 +617,8 @@ textarea.form-input{resize:vertical;min-height:70px}
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select class="form-input" id="aj-grupo" style="width:auto" onchange="renderAnaliseJogos(true)"></select>
             <button class="btn btn-sm" onclick="renderAnaliseJogos(false,true)">↻ Atualizar</button>
-            <button class="btn btn-sm" style="background:#EFF6FF;color:#1E40AF;border-color:#BFDBFE" onclick="gerarPDFAnaliseJogos()">⬇ PDF</button>
+            <button class="btn btn-sm" style="background:#EFF6FF;color:#1E40AF;border-color:#BFDBFE" onclick="gerarPDFAnaliseJogos()" title="Só a vista escolhida (duplas, trios ou cinco)">⬇ PDF</button>
+            <button class="btn btn-sm" style="background:#EFF6FF;color:#1E40AF;border-color:#BFDBFE" onclick="gerarPDFAnaliseJogos(true)" title="Duplas, trios e cincos no mesmo PDF">⬇ PDF completo</button>
           </div>
         </div>
         <div id="aj-conteudo"><div class="empty-state"><div class="empty-state-text">A carregar jogos…</div></div></div>
@@ -4383,7 +4384,7 @@ async function renderAnaliseJogos(mudouGrupo,recarregar){
       <div style="font-size:11px;color:var(--gray-500);margin-top:8px">Desmarca um jogo para o tirar da análise (não apaga nada).</div></div>
     <div style="font-size:11px;color:var(--gray-400);margin:4px 2px 16px">Nota: com poucos jogos os números oscilam muito — lê como tendência. Os golos em power play contam como os restantes.</div>`;
 }
-function gerarPDFAnaliseJogos(){
+function gerarPDFAnaliseJogos(completo){
   try{
     const {jsPDF}=window.jspdf;
     const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
@@ -4572,7 +4573,12 @@ function gerarPDFAnaliseJogos(){
     };
     // Só a vista escolhida no ecrã (Duplas / Trios / Cinco completo)
     const vistaPDF=ajState.vistaComb;
-    if(vistaPDF==='cinco')blocoComb(A.cinco,'Cinco completo em campo','cinco',40,', ','Inclui o GR.');
+    if(completo){
+      blocoComb(A.dupla,'Duplas','dupla',20,' + ','Só jogadores de campo (sem GR).');
+      blocoComb(A.trio,'Trios','dupla',20,' + ','Só jogadores de campo (sem GR).');
+      blocoComb(A.cinco,'Cinco completo em campo','cinco',15,', ','Inclui o GR.');
+    }
+    else if(vistaPDF==='cinco')blocoComb(A.cinco,'Cinco completo em campo','cinco',40,', ','Inclui o GR.');
     else if(vistaPDF==='trio')blocoComb(A.trio,'Trios','dupla',40,' + ','Só jogadores de campo (sem GR).');
     else blocoComb(A.dupla,'Duplas','dupla',40,' + ','Só jogadores de campo (sem GR).');
 
@@ -4582,7 +4588,7 @@ function gerarPDFAnaliseJogos(){
     doc.text(doc.splitTextToSize('Nota: com poucos jogos os números oscilam muito — ler como tendência. Os golos em power play contam como os restantes.',cW),margin,y);
 
     rodape();
-    const fname='Analise_Jogos_'+grupoLbl.replace(/[^\w]+/g,'_')+'_'+({dupla:'Duplas',trio:'Trios',cinco:'Cincos'}[ajState.vistaComb]||'')+(ajState.minTempo?'_min'+ajState.minTempo:'')+'_'+new Date().toISOString().split('T')[0]+'.pdf';
+    const fname='Analise_Jogos_'+grupoLbl.replace(/[^\w]+/g,'_')+'_'+(completo?'Completo':({dupla:'Duplas',trio:'Trios',cinco:'Cincos'}[ajState.vistaComb]||''))+(ajState.minTempo?'_min'+ajState.minTempo:'')+'_'+new Date().toISOString().split('T')[0]+'.pdf';
     doc.save(fname);
     toast('✅ PDF da análise exportado!');
   }catch(e){console.error('PDF Análise erro:',e);toast('❌ Erro: '+e.message);}
@@ -4599,7 +4605,8 @@ function setHistFiltro(g){histState.grupo=g;histState.limite=10;renderHistoricoJ
 function renderHistoricoJogos(){
   const el=document.getElementById('historico-jogos-wrap');if(!el)return;
   const permitidos=(DB.jogos||[]).filter(jogoPermitido);
-  if(!permitidos.length){el.innerHTML='';return;}
+  const btnPapel=`<button class="btn btn-sm" style="background:#FFFBEB;color:#92400E;border-color:#FDE68A" onclick="event.stopPropagation();novoJogoPapel()" title="Passar para a app um jogo registado em papel">📝 Registar jogo em papel</button>`;
+  if(!permitidos.length){el.innerHTML=`<div class="card"><div class="card-title" style="display:flex;justify-content:space-between;align-items:center;margin:0"><span>📋 Histórico de Jogos</span>${btnPapel}</div></div>`;return;}
   // Escalões com jogos (agrupados pelos números, ex. "Sub9+Sub11" = "sub-9 e sub-11")
   const chaves=[];const nomeDe={};
   gruposVisiveis().forEach(g=>{const k=_grupoChave(g);if(!chaves.includes(k)){chaves.push(k);nomeDe[k]=g;}});
@@ -4616,7 +4623,7 @@ function renderHistoricoJogos(){
   el.innerHTML=`<div class="card">
     <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:${histState.aberto?'10px':'0'}" onclick="histState.aberto=!histState.aberto;renderHistoricoJogos()">
       <span>📋 Histórico de Jogos <span style="font-weight:400;color:var(--gray-400);font-size:12px">· ${jogos.length} jogo(s)</span></span>
-      <span style="font-size:12px;color:var(--gray-500)">${histState.aberto?'▲ Recolher':'▼ Mostrar'}</span>
+      <span style="display:flex;gap:8px;align-items:center">${btnPapel}<span style="font-size:12px;color:var(--gray-500)">${histState.aberto?'▲ Recolher':'▼ Mostrar'}</span></span>
     </div>
     ${histState.aberto?`${filtrosHtml}
     ${visiveis.length?'':'<div style="font-size:12px;color:var(--gray-400);padding:6px 0">Ainda não há jogos guardados neste escalão.</div>'}
@@ -4808,6 +4815,60 @@ async function guardarDadosJogo(id){
   renderHistoricoJogos();
 }
 
+// ═══ REGISTAR JOGO EM PAPEL ═══
+function novoJogoPapel(){
+  document.getElementById('modal-edit-jogo')?.remove();
+  const grupos=[...new Set([...(gruposVisiveis().length?gruposVisiveis():(GRUPOS.length?GRUPOS:['Sub9+Sub11','Sub13+Sub15']))].filter(Boolean))];
+  const gDef=grupos.includes(jogoState.grupo)?jogoState.grupo:grupos[0];
+  const div=document.createElement('div');
+  div.id='modal-edit-jogo';
+  div.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px';
+  div.innerHTML=`<div style="background:#fff;border-radius:14px;padding:20px;width:100%;max-width:400px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <span style="font-weight:600;font-size:15px">📝 Registar jogo em papel</span>
+      <button onclick="document.getElementById('modal-edit-jogo').remove()" style="background:none;border:none;font-size:18px;cursor:pointer">✕</button>
+    </div>
+    <div style="font-size:11px;color:var(--gray-500);margin-bottom:12px">Primeiro os dados do jogo. A seguir abre o editor de eventos para pores o cinco inicial de cada parte, golos, defesas, cartões, substituições e power plays.</div>
+    <div class="form-group" style="margin-bottom:10px"><label class="form-label">Adversário</label><input type="text" class="form-input" id="np-adv" placeholder="Nome do adversário"></div>
+    <div class="form-group" style="margin-bottom:10px"><label class="form-label">Escalão</label><select class="form-input" id="np-grupo">${grupos.map(g=>`<option value="${g}" ${g===gDef?'selected':''}>${g}</option>`).join('')}</select></div>
+    <div class="form-group" style="margin-bottom:10px"><label class="form-label">Local</label><select class="form-input" id="np-local"><option value="casa">🏠 Em casa (visitados)</option><option value="fora">✈️ Fora (visitantes)</option></select></div>
+    <div class="form-row" style="margin-bottom:10px">
+      <div class="form-group"><label class="form-label">📅 Data</label><input type="date" class="form-input" id="np-data" value="${new Date().toISOString().split('T')[0]}"></div>
+      <div class="form-group"><label class="form-label">🕐 Hora</label><input type="time" class="form-input" id="np-hora"></div>
+    </div>
+    <div class="form-row" style="margin-bottom:14px">
+      <div class="form-group"><label class="form-label">Nº de partes</label><select class="form-input" id="np-np"><option value="2">2 partes</option><option value="4" selected>4 partes</option></select></div>
+      <div class="form-group"><label class="form-label">Min por parte</label><input type="number" class="form-input" id="np-dp" min="1" max="45" value="8"></div>
+    </div>
+    <button class="btn btn-primary" style="width:100%" onclick="criarJogoPapel()">Seguinte: eventos ▶</button>
+  </div>`;
+  div.addEventListener('click',e=>{if(e.target===div)div.remove();});
+  document.body.appendChild(div);
+  setTimeout(()=>document.getElementById('np-adv')?.focus(),50);
+}
+function criarJogoPapel(){
+  const adv=(document.getElementById('np-adv').value||'').trim();
+  if(!adv){toast('⚠️ Escreve o nome do adversário');return;}
+  const np=parseInt(document.getElementById('np-np').value)||4;
+  const dp=parseInt(document.getElementById('np-dp').value)||8;
+  const base=Date.now();
+  const eventos=Array.from({length:np},(_,i)=>({tipo:'inicio-parte',parte:i+1,min:0,seg:0,jids:[],desc:'Início da '+(i+1)+'ª parte — 0 em campo',icon:'▶️',ts:base+(i+1)*1e6}));
+  const j={id:uid(),data:document.getElementById('np-data').value||new Date().toISOString().split('T')[0],hora:document.getElementById('np-hora').value||null,
+    adversario:adv,grupo:document.getElementById('np-grupo').value,score_h:0,score_a:0,num_partes:np,dur_parte:dp,eventos,tempos:{},
+    power_plays:{favor:{ativo:false,inicio:null,lista:[]},contra:{ativo:false,inicio:null,lista:[]},local:document.getElementById('np-local').value,manual:true},
+    defesas:0,golos_jog:{},defesas_jog:{},convocados:[]};
+  document.getElementById('modal-edit-jogo')?.remove();
+  editarEventosJogo(j.id,j);
+}
+// Tempo "m:ss" ⇄ segundos
+function _ejParseT(v){
+  v=String(v||'').trim().replace(',',':').replace('.',':').replace("''",'').replace("'",':');
+  if(!v)return 0;
+  if(v.includes(':')){const[m,s]=v.split(':');return Math.max(0,(parseInt(m)||0)*60+Math.min(59,parseInt(s)||0));}
+  return Math.max(0,(parseInt(v)||0)*60);
+}
+function _ejFmtT(s){s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+
 // ═══ EDITAR EVENTOS DE JOGO GUARDADO ═══
 const EJ_TIPOS={'golo':'⚽ Golo','golo-s':'⚽ Golo sofrido','defesa':'🛡️ Defesa GR','falta':'🟡 Falta','amarelo':'🟨 Amarelo','azul':'🟦 Azul','vermelho':'🟥 Vermelho'};
 const EJ_ICONS={'golo':'⚽','golo-s':'⚽','defesa':'🛡️','falta':'🟡','amarelo':'🟨','azul':'🟦','vermelho':'🟥','sub':'🔄'};
@@ -4856,33 +4917,36 @@ function _ejTemposPartes(eventos,partes,durParte){
   });
   return out;
 }
-function editarEventosJogo(id){
-  const j=(DB.jogos||[]).find(x=>x.id===id);if(!j)return;
+function editarEventosJogo(id,novo){
+  const j=novo||(DB.jogos||[]).find(x=>x.id===id);if(!j)return;
   const evs=JSON.parse(JSON.stringify(j.eventos||[]));
-  _ejState={id,evs,jogs:_ejJogadores(j),dirty:new Set(),iniEdit:null,numPartes:Math.max(j.num_partes||1,...evs.map(e=>e.parte||0))};
+  _ejState={id,evs,jogs:_ejJogadores(j),dirty:new Set(),iniEdit:null,numPartes:Math.max(j.num_partes||1,...evs.map(e=>e.parte||0)),novo:novo||null,ppDirty:false,durParte:(j.dur_parte||8)*60};
+  if(novo){for(let p=1;p<=_ejState.numPartes;p++)_ejState.dirty.add(p);_ejState.iniEdit=evs.findIndex(e=>e.tipo==='inicio-parte'&&e.parte===1);}
   document.getElementById('modal-ej')?.remove();
   const div=document.createElement('div');
   div.id='modal-ej';
   div.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
   div.innerHTML=`<div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:640px;max-height:90vh;overflow-y:auto">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <span style="font-weight:600;font-size:15px">⚽ Editar eventos — ${j.adversario}</span>
-      <button onclick="document.getElementById('modal-ej').remove()" style="background:none;border:none;font-size:18px;cursor:pointer">✕</button>
+      <span style="font-weight:600;font-size:15px">${novo?'📝 Jogo em papel':'⚽ Editar eventos'} — ${j.adversario}</span>
+      <button onclick="if(!_ejState?.novo||confirm('Fechar sem guardar? O jogo em papel não fica gravado.')){document.getElementById('modal-ej').remove();_ejState=null;}" style="background:none;border:none;font-size:18px;cursor:pointer">✕</button>
     </div>
+    ${novo?`<div style="font-size:11px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:8px;padding:8px;margin-bottom:8px">1) Em cada parte carrega em <strong>✏️ Alterar</strong> e marca o cinco inicial. 2) Acrescenta os eventos em baixo, com o tempo do papel (ex.: <strong>3:46</strong> ou só <strong>3</strong>). A ordem não importa: a app ordena pelo tempo. 3) <strong>💾 Guardar</strong> no fim. Os minutos jogados são calculados a partir do cinco inicial e das substituições.</div>`:''}
     <div style="font-size:11px;color:var(--gray-500);margin-bottom:10px">Corrige o cinco inicial, as substituições, o jogador, o tipo ou o minuto de cada evento; apaga o que está a mais ou acrescenta o que falta. Resultado, golos, defesas e minutos jogados são recalculados ao guardar.</div>
     <div id="ej-lista"></div>
     <div style="border-top:1px solid var(--gray-200);margin-top:12px;padding-top:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">➕ Acrescentar evento</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <select class="form-input" id="ej-add-parte" style="width:auto">${Array.from({length:_ejState.numPartes},(_,i)=>`<option value="${i+1}">${i+1}ª parte</option>`).join('')}</select>
-        <input type="number" class="form-input" id="ej-add-min" min="0" max="45" value="0" style="width:70px" title="Minuto">
-        <select class="form-input" id="ej-add-tipo" style="width:auto" onchange="document.getElementById('ej-add-sai').style.display=this.value==='sub'?'':'none'">${Object.entries(EJ_TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}<option value="sub">🔄 Substituição</option></select>
+        <input type="text" inputmode="decimal" class="form-input" id="ej-add-min" value="0:00" placeholder="m:ss" style="width:70px" title="Tempo na parte (m:ss ou só minutos)" onfocus="this.select()">
+        <select class="form-input" id="ej-add-tipo" style="width:auto" onchange="ejAddTipoMudou()">${Object.entries(EJ_TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}<option value="sub">🔄 Substituição</option><option value="pp-favor">⚡ Power play a favor</option><option value="pp-contra">⚡ Power play contra</option></select>
         <select class="form-input" id="ej-add-jog" style="width:auto">${_ejOpts(_ejState.jogs,null,'— Jogador (entra) —')}</select>
         <select class="form-input" id="ej-add-sai" style="width:auto;display:none">${_ejOpts(_ejState.jogs,null,'— Sai —')}</select>
+        <span id="ej-add-fim-wrap" style="display:none;font-size:12px">até <input type="text" inputmode="decimal" class="form-input" id="ej-add-fim" value="" placeholder="m:ss" style="width:70px;display:inline-block" title="Fim do power play"></span>
         <button class="btn btn-sm" onclick="ejAdicionar()">Adicionar</button>
       </div>
     </div>
-    <button class="btn btn-primary" style="width:100%;margin-top:14px" onclick="ejGuardar()">💾 Guardar alterações</button>
+    <button class="btn btn-primary" style="width:100%;margin-top:14px" onclick="ejGuardar()">${novo?'💾 Guardar jogo':'💾 Guardar alterações'}</button>
   </div>`;
   div.addEventListener('click',e=>{if(e.target===div)div.remove();});
   document.body.appendChild(div);
@@ -4897,7 +4961,24 @@ function ejRender(){
   if(!visiveis.length){el.innerHTML='<div style="font-size:12px;color:var(--gray-400)">Sem eventos</div>';return;}
   const row='display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--gray-100);flex-wrap:wrap';
   const sel='padding:4px 6px';
-  const minInp=(e,min)=>`<input type="number" class="form-input" min="0" max="45" value="${min}" style="width:60px;${sel}" title="Minuto" onchange="ejSet(${e._i},'min',this.value)">`;
+  const minInp=(e,min)=>`<input type="text" inputmode="decimal" class="form-input" value="${e.seg!=null?_ejFmtT(e.seg):min+':00'}" style="width:62px;${sel}" title="Tempo na parte (m:ss)" onfocus="this.select()" onchange="ejSet(${e._i},'min',this.value)">`;
+  // Simulação de quem está em campo, para avisos
+  const campo={};let avisosParte={};
+  visiveis.forEach(e=>{
+    const p=e.parte||0;
+    if(e.tipo==='inicio-parte'){campo[p]=[...(e.jids||[])];avisosParte[p]=avisosParte[p]||[];return;}
+    if(!campo[p])return;
+    if(e.tipo==='sub'){
+      const w=[];
+      if(e.jidSai&&!campo[p].includes(e.jidSai))w.push(_jogNome(e.jidSai)+' não estava em campo');
+      if(e.jid&&campo[p].includes(e.jid))w.push(_jogNome(e.jid)+' já estava em campo');
+      e._aviso=w.join(' · ');
+      if(e.jidSai)campo[p]=campo[p].filter(x=>x!==e.jidSai);
+      if(e.jid&&!campo[p].includes(e.jid))campo[p].push(e.jid);
+    } else if(e.tipo==='golo'&&e.jid&&!campo[p].includes(e.jid)){e._aviso=_jogNome(e.jid)+' não estava em campo';}
+    else if(e.tipo==='defesa'&&e.jid&&!campo[p].includes(e.jid)){e._aviso=_jogNome(e.jid)+' não estava em campo';}
+  });
+  const aviso=e=>e._aviso?`<div style="width:100%;font-size:11px;color:#B45309;padding-left:4px">⚠️ ${e._aviso}</div>`:'';
   const del=e=>`<button onclick="ejApagar(${e._i})" title="Apagar" style="background:none;border:none;cursor:pointer;color:#DC2626;font-size:16px">🗑️</button>`;
   let parteAtual=null,html='';
   visiveis.forEach(e=>{
@@ -4905,9 +4986,11 @@ function ejRender(){
     if(p!==parteAtual){parteAtual=p;html+=`<div style="font-size:12px;font-weight:700;color:var(--red);margin:10px 0 4px">${p?p+'ª Parte':'Sem parte registada'}</div>`;}
     const min=e.seg!=null?Math.floor(e.seg/60):(e.min||0);
     if(e.tipo==='inicio-parte'){
-      const nomes=(e.jids||[]).map(id=>_ejNome(id).split(' ')[0]||'?').join(', ');
-      html+=`<div style="${row}"><span style="font-size:12px">▶️ <strong>Cinco inicial:</strong> ${nomes||'—'}</span>
-        <button class="btn btn-sm" style="margin-left:auto" onclick="_ejState.iniEdit=${_ejState.iniEdit===e._i?'null':e._i};ejRender()">${_ejState.iniEdit===e._i?'Fechar':'✏️ Alterar'}</button></div>`;
+      const nomes=(e.jids||[]).map(id=>_jogNome(id)||'?').join(', ');
+      const nIni=(e.jids||[]).length;
+      html+=`<div style="${row}"><span style="font-size:12px">▶️ <strong>Cinco inicial:</strong> ${nomes||'<span style="color:#B45309">por preencher</span>'}${nIni&&nIni!==5?` <span style="color:#B45309;font-size:11px">⚠️ ${nIni} jogadores</span>`:''}</span>
+        <span style="margin-left:auto;display:flex;gap:4px">${p>1?`<button class="btn btn-sm" title="Os mesmos que acabaram a parte anterior" onclick="ejIniAnterior(${e._i})">↺ = fim da ${p-1}ª</button>`:''}
+        <button class="btn btn-sm" onclick="_ejState.iniEdit=${_ejState.iniEdit===e._i?'null':e._i};ejRender()">${_ejState.iniEdit===e._i?'Fechar':'✏️ Alterar'}</button></span></div>`;
       if(_ejState.iniEdit===e._i){
         html+=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px;padding:6px;background:var(--gray-50);border-radius:8px;margin:4px 0">${jogs.map(x=>`<label style="font-size:12px;display:flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" ${(e.jids||[]).includes(x.id)?'checked':''} onchange="ejToggleIni(${e._i},'${x.id}',this.checked)">${x.nome} #${x.num}</label>`).join('')}</div>`;
       }
@@ -4915,14 +4998,15 @@ function ejRender(){
       html+=`<div style="${row}">${minInp(e,min)}<span style="font-size:13px">🔄</span>
         <span style="font-size:11px;color:#059669">entra</span><select class="form-input" style="flex:1;min-width:120px;${sel}" onchange="ejSet(${e._i},'jid',this.value)">${_ejOpts(jogs,e.jid,'— Entra —')}</select>
         <span style="font-size:11px;color:#DC2626">sai</span><select class="form-input" style="flex:1;min-width:120px;${sel}" onchange="ejSet(${e._i},'jidSai',this.value)">${_ejOpts(jogs,e.jidSai,'— Sai —')}</select>
-        ${del(e)}</div>`;
+        ${del(e)}${aviso(e)}</div>`;
     } else if(EJ_TIPOS[e.tipo]){
       html+=`<div style="${row}">${minInp(e,min)}
         <select class="form-input" style="width:auto;${sel}" onchange="ejSet(${e._i},'tipo',this.value)">${Object.entries(EJ_TIPOS).map(([k,v])=>`<option value="${k}" ${k===e.tipo?'selected':''}>${v}</option>`).join('')}</select>
         <select class="form-input" style="flex:1;min-width:140px;${sel}" ${e.tipo==='golo-s'?'disabled':''} onchange="ejSet(${e._i},'jid',this.value)">${_ejOpts(jogs,e.jid,'— Jogador —')}</select>
-        ${del(e)}</div>`;
+        ${del(e)}${aviso(e)}</div>`;
     } else {
-      html+=`<div style="${row};font-size:12px;color:var(--gray-500)"><span style="min-width:30px">${min}'</span><span>${e.icon||'•'} ${e.desc||e.tipo}</span><span style="margin-left:auto;font-size:10px">(não editável)</span></div>`;
+      const isPP=String(e.tipo).startsWith('pp-');
+      html+=`<div style="${row};font-size:12px;color:var(--gray-500)"><span style="min-width:40px">${e.seg!=null?_ejFmtT(e.seg):min+"'"}</span><span>${e.icon||'•'} ${e.desc||e.tipo}</span>${isPP?`<span style="margin-left:auto">${del(e)}</span>`:'<span style="margin-left:auto;font-size:10px">(não editável)</span>'}</div>`;
     }
   });
   el.innerHTML=html;
@@ -4930,7 +5014,7 @@ function ejRender(){
 function _ejMarca(e){if(e&&e.parte)_ejState.dirty.add(e.parte);}
 function ejSet(i,campo,val){
   const e=_ejState.evs[i];if(!e)return;
-  if(campo==='min'){const m=Math.max(0,parseInt(val)||0);const s=e.seg!=null?e.seg%60:0;e.min=m;e.seg=m*60+s;_ejMarca(e);}
+  if(campo==='min'){const s=_ejParseT(val);e.seg=s;e.min=Math.floor(s/60);_ejMarca(e);}
   else if(campo==='tipo'){e.tipo=val;if(val==='golo-s')e.jid=null;}
   else if(campo==='jid'){e.jid=val||null;if(e.tipo==='sub')_ejMarca(e);}
   else if(campo==='jidSai'){e.jidSai=val||null;_ejMarca(e);}
@@ -4945,37 +5029,94 @@ function ejApagar(i){
   const e=_ejState.evs[i];if(!e)return;
   if(!confirm('Apagar este evento?'))return;
   if(e.tipo==='sub'||e.seg!=null)_ejMarca(e);
+  if(String(e.tipo).startsWith('pp-')){
+    _ejState.ppDirty=true;
+    // apagar também o par (início ↔ fim) do mesmo power play
+    const tipoPar=e.tipo.includes('inicio')?e.tipo.replace('inicio','fim'):e.tipo.replace('fim','inicio');
+    const segE=e.seg||0;
+    const cand=_ejState.evs.map((x,k)=>({x,k})).filter(o=>o.x.tipo===tipoPar&&o.x.parte===e.parte&&(e.tipo.includes('inicio')?(o.x.seg||0)>=segE:(o.x.seg||0)<=segE))
+      .sort((a,b)=>e.tipo.includes('inicio')?(a.x.seg-b.x.seg):(b.x.seg-a.x.seg))[0];
+    const idx=[i];if(cand)idx.push(cand.k);
+    idx.sort((a,b)=>b-a).forEach(k=>_ejState.evs.splice(k,1));
+    ejRender();return;
+  }
   _ejState.evs.splice(i,1);ejRender();
 }
-function ejAdicionar(){
-  const parte=parseInt(document.getElementById('ej-add-parte').value)||1;
-  const min=Math.max(0,parseInt(document.getElementById('ej-add-min').value)||0);
-  const tipo=document.getElementById('ej-add-tipo').value;
-  const jid=tipo==='golo-s'?null:(document.getElementById('ej-add-jog').value||null);
-  const jidSai=tipo==='sub'?(document.getElementById('ej-add-sai').value||null):undefined;
-  if(tipo==='sub'&&!jid&&!jidSai){toast('Escolhe quem entra e/ou quem sai');return;}
-  const seg=min*60;
+function ejAddTipoMudou(){
+  const t=document.getElementById('ej-add-tipo').value;
+  const pp=t.startsWith('pp-');
+  document.getElementById('ej-add-sai').style.display=t==='sub'?'':'none';
+  document.getElementById('ej-add-jog').style.display=pp||t==='golo-s'?'none':'';
+  document.getElementById('ej-add-fim-wrap').style.display=pp?'':'none';
+}
+function ejIniAnterior(i){
+  const e=_ejState.evs[i];if(!e||!e.parte||e.parte<2)return;
+  const segOf=x=>x.tipo==='inicio-parte'?-1:(x.seg!=null?x.seg:(x.min||0)*60);
+  const ant=_ejState.evs.filter(x=>x.parte===e.parte-1).sort((a,b)=>(segOf(a)-segOf(b))||((a.ts||0)-(b.ts||0)));
+  const ini=ant.find(x=>x.tipo==='inicio-parte');
+  if(!ini||!(ini.jids||[]).length){toast('⚠️ A '+(e.parte-1)+'ª parte ainda não tem cinco inicial');return;}
+  let L=[...ini.jids];
+  ant.forEach(x=>{if(x.tipo==='sub'){if(x.jidSai)L=L.filter(y=>y!==x.jidSai);if(x.jid&&!L.includes(x.jid))L.push(x.jid);}});
+  e.jids=L;_ejMarca(e);ejRender();toast('↺ Cinco inicial = fim da '+(e.parte-1)+'ª parte');
+}
+function _ejTsPara(parte,seg){
   const daParte=_ejState.evs.filter(e=>e.parte===parte).sort((a,b)=>(a.ts||0)-(b.ts||0));
   let ref=null;
   daParte.forEach(e=>{const s=e.seg!=null?e.seg:(e.min||0)*60;if(e.tipo==='inicio-parte'||s<=seg)ref=e;});
   const prox=ref?daParte[daParte.indexOf(ref)+1]:daParte[0];
-  let ts;
-  if(ref&&prox)ts=(ref.ts+prox.ts)/2;
-  else if(ref)ts=(ref.ts||0)+1;
-  else if(prox)ts=(prox.ts||0)-1;
-  else ts=Date.now();
+  if(ref&&prox)return(ref.ts+prox.ts)/2;
+  if(ref)return(ref.ts||0)+1;
+  if(prox)return(prox.ts||0)-1;
+  return Date.now()+parte*1e6+seg;
+}
+function ejAdicionar(){
+  const parte=parseInt(document.getElementById('ej-add-parte').value)||1;
+  const segIn=_ejParseT(document.getElementById('ej-add-min').value);
+  const min=Math.floor(segIn/60);
+  const tipo=document.getElementById('ej-add-tipo').value;
+  if(segIn>_ejState.durParte&&!confirm('O tempo '+_ejFmtT(segIn)+' passa da duração da parte. Continuar?'))return;
+  if(tipo.startsWith('pp-')){
+    const lado=tipo==='pp-favor'?'favor':'contra';
+    const fimV=document.getElementById('ej-add-fim').value;
+    const segFim=fimV?_ejParseT(fimV):Math.min(_ejState.durParte,segIn+120);
+    if(segFim<=segIn){toast('⚠️ O fim do power play tem de ser depois do início');return;}
+    const lbl=lado==='favor'?'PP a Favor':'PP Contra';const d=segFim-segIn;
+    const ev1={tipo:'pp-inicio-'+lado,parte,seg:segIn,min,icon:'⚡',desc:lbl+' — Início',ts:_ejTsPara(parte,segIn)};
+    _ejState.evs.push(ev1);
+    const ev2={tipo:'pp-fim-'+lado,parte,seg:segFim,min:Math.floor(segFim/60),icon:'⚡',desc:lbl+` — Fim (${Math.floor(d/60)}'${String(d%60).padStart(2,'0')}'')`,ts:_ejTsPara(parte,segFim)};
+    _ejState.evs.push(ev2);
+    _ejState.ppDirty=true;_ejMarca(ev1);
+    document.getElementById('ej-add-fim').value='';
+    ejRender();toast('⚡ Power play acrescentado (falta guardar)');return;
+  }
+  const jid=tipo==='golo-s'?null:(document.getElementById('ej-add-jog').value||null);
+  const jidSai=tipo==='sub'?(document.getElementById('ej-add-sai').value||null):undefined;
+  if(tipo==='sub'&&!jid&&!jidSai){toast('Escolhe quem entra e/ou quem sai');return;}
+  if(tipo==='sub'&&jid&&jid===jidSai){toast('⚠️ Quem entra e quem sai não pode ser o mesmo jogador');return;}
+  const seg=segIn;
+  const daParte=_ejState.evs.filter(e=>e.parte===parte).sort((a,b)=>(a.ts||0)-(b.ts||0));
+  let ref=null;
+  daParte.forEach(e=>{const s=e.seg!=null?e.seg:(e.min||0)*60;if(e.tipo==='inicio-parte'||s<=seg)ref=e;});
+  const ts=_ejTsPara(parte,seg);
   let emCampo=null;
   if(ref){emCampo=Array.isArray(ref.emCampo)?[...ref.emCampo]:(ref.tipo==='inicio-parte'?[...(ref.jids||[])]:null);}
   const ev={tipo,min,seg,parte,jid,ts,icon:EJ_ICONS[tipo]};
   if(tipo==='sub'){ev.jidSai=jidSai;if(emCampo){emCampo=emCampo.filter(x=>x!==jidSai);if(jid&&!emCampo.includes(jid))emCampo.push(jid);}}
   if(emCampo)ev.emCampo=emCampo;
   _ejState.evs.push(ev);_ejMarca(ev);
+  // limpar jogadores para o próximo, manter parte, tempo e tipo
+  document.getElementById('ej-add-jog').value='';const _s=document.getElementById('ej-add-sai');if(_s)_s.value='';
   ejRender();toast('➕ Evento acrescentado (falta guardar)');
 }
 async function ejGuardar(){
   if(!_ejState)return;
-  const j=(DB.jogos||[]).find(x=>x.id===_ejState.id);if(!j)return;
+  const novo=_ejState.novo;
+  const j=novo||(DB.jogos||[]).find(x=>x.id===_ejState.id);if(!j)return;
   const evs=_ejState.evs,dirty=[..._ejState.dirty];
+  if(novo){
+    const vazias=evs.filter(e=>e.tipo==='inicio-parte'&&!(e.jids||[]).length).map(e=>e.parte+'ª');
+    if(vazias.length&&!confirm('Falta o cinco inicial na '+vazias.join(', ')+' parte. Sem ele não há minutos jogados nem análise dessas partes. Guardar mesmo assim?'))return;
+  }
   const durParte=(j.dur_parte||8)*60;
   // Partes alteradas: reordenar por minuto e recalcular quem estava em campo em cada evento
   const temposAntes=_ejTemposPartes(j.eventos||[],dirty,durParte);
@@ -5007,7 +5148,39 @@ async function ejGuardar(){
     else if(e.tipo==='defesa'){def++;if(e.jid)defesasJog[e.jid]=(defesasJog[e.jid]||0)+1;}
   });
   const upd={eventos:evs,score_h:sh,score_a:sa,golos_jog:golosJog,defesas_jog:defesasJog,defesas:def,tempos};
-  if((sh!==j.score_h||sa!==j.score_a)&&!confirm(`O resultado passa de ${resTxt(j)} para ${resTxt({...j,score_h:sh,score_a:sa})}. Continuar?`))return;
+  // Power plays: reconstruir as listas a partir dos eventos quando foram mexidos
+  if(_ejState.ppDirty){
+    const pp={...(j.power_plays||{}),favor:{ativo:false,inicio:null,lista:[]},contra:{ativo:false,inicio:null,lista:[]}};
+    ['favor','contra'].forEach(lado=>{
+      const partes=[...new Set(evs.filter(e=>String(e.tipo).endsWith('-'+lado)).map(e=>e.parte))];
+      partes.forEach(p=>{
+        const lst=evs.filter(e=>e.parte===p&&(e.tipo==='pp-inicio-'+lado||e.tipo==='pp-fim-'+lado)).sort((a,b)=>((a.seg||0)-(b.seg||0))||((a.ts||0)-(b.ts||0)));
+        let ini=null;
+        lst.forEach(e=>{
+          if(e.tipo==='pp-inicio-'+lado)ini=e;
+          else if(ini){
+            const a=ini.seg||0,b=e.seg||0;
+            const tipoG=lado==='favor'?'golo':'golo-s';
+            const goloNoPP=evs.some(g=>g.tipo===tipoG&&g.parte===p&&(g.seg!=null?g.seg:(g.min||0)*60)>=a&&(g.seg!=null?g.seg:(g.min||0)*60)<=b);
+            pp[lado].lista.push({inicio:a,fim:b,durSec:b-a,goloNoPP,parte:p});ini=null;
+          }
+        });
+      });
+    });
+    upd.power_plays=pp;
+  }
+  if(!novo&&(sh!==j.score_h||sa!==j.score_a)&&!confirm(`O resultado passa de ${resTxt(j)} para ${resTxt({...j,score_h:sh,score_a:sa})}. Continuar?`))return;
+  if(novo){
+    const conv=[...new Set(evs.flatMap(e=>[...(e.jids||[]),e.jid,e.jidSai]).filter(Boolean))];
+    const reg={...novo,...upd,convocados:conv};
+    const {error}=await sb.from('jogos').insert(reg);
+    if(error){toast('Erro ao guardar: '+error.message);return;}
+    DB.jogos=DB.jogos||[];DB.jogos.push(reg);
+    DB.jogos.sort((a,b)=>(b.data||'').localeCompare(a.data||'')||String(b.hora||'').localeCompare(String(a.hora||'')));
+    document.getElementById('modal-ej')?.remove();_ejState=null;
+    toast('✅ Jogo em papel guardado! ('+resTxt(reg)+')');showSync();
+    renderHistoricoJogos();return;
+  }
   const {error}=await sb.from('jogos').update(upd).eq('id',j.id);
   if(error){toast('Erro ao guardar: '+error.message);return;}
   Object.assign(j,upd);
